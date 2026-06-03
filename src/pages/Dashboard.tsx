@@ -1,66 +1,163 @@
-
 import { useUser } from "@clerk/clerk-react";
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getUserScores, clearUserScores } from "@/services/scoreService";
-import { QuizResult } from "@/types/quiz";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  getUserScores,
+  clearUserScores,
+  getAllTimeLeaderboard,
+  getWeeklyLeaderboard,
+  getQuizLeaderboard,
+  LeaderboardEntry,
+} from "@/services/scoreService";
+import { fetchQuizzes } from "@/services/quizService";
+import { QuizResult, Quiz } from "@/types/quiz";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { format, parseISO } from "date-fns";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
+import { Loader2, Trophy, Medal } from "lucide-react";
+
+const RankBadge = ({ rank }: { rank: number }) => {
+  if (rank === 1) return <Trophy className="h-5 w-5 text-yellow-500" />;
+  if (rank === 2) return <Medal className="h-5 w-5 text-gray-400" />;
+  if (rank === 3) return <Medal className="h-5 w-5 text-amber-600" />;
+  return <span className="text-sm font-medium text-muted-foreground">#{rank}</span>;
+};
+
+const LeaderboardTable = ({ entries, currentUserId }: { entries: LeaderboardEntry[]; currentUserId?: string }) => (
+  <div className="overflow-x-auto">
+    <table className="w-full">
+      <thead>
+        <tr className="border-b">
+          <th className="text-left py-3 px-2 w-12">Rank</th>
+          <th className="text-left py-3 px-2">Player</th>
+          <th className="text-left py-3 px-2">Quiz</th>
+          <th className="text-center py-3 px-2">Score</th>
+          <th className="text-center py-3 px-2">%</th>
+          <th className="text-center py-3 px-2">Date</th>
+        </tr>
+      </thead>
+      <tbody>
+        {entries.map((entry, index) => (
+          <tr
+            key={`${entry.user_id}-${entry.created_at}`}
+            className={`border-b ${entry.user_id === currentUserId ? "bg-primary/5 font-medium" : ""}`}
+          >
+            <td className="py-3 px-2">
+              <div className="flex items-center justify-center">
+                <RankBadge rank={index + 1} />
+              </div>
+            </td>
+            <td className="py-3 px-2">{entry.user_name}</td>
+            <td className="py-3 px-2 text-sm text-muted-foreground">{entry.quiz_title}</td>
+            <td className="text-center py-3 px-2">
+              {entry.score}/{entry.total_questions}
+            </td>
+            <td className="text-center py-3 px-2">{entry.percentage}%</td>
+            <td className="text-center py-3 px-2 text-sm">
+              {format(parseISO(entry.created_at), "MMM d, yyyy")}
+            </td>
+          </tr>
+        ))}
+        {entries.length === 0 && (
+          <tr>
+            <td colSpan={6} className="text-center py-12 text-muted-foreground">
+              No scores yet. Be the first!
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  </div>
+);
 
 const Dashboard = () => {
   const { user } = useUser();
   const { toast } = useToast();
+
   const [results, setResults] = useState<QuizResult[]>([]);
-  
+  const [allTimeBoard, setAllTimeBoard] = useState<LeaderboardEntry[]>([]);
+  const [weeklyBoard, setWeeklyBoard] = useState<LeaderboardEntry[]>([]);
+  const [quizBoard, setQuizBoard] = useState<LeaderboardEntry[]>([]);
+  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+  const [selectedQuiz, setSelectedQuiz] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+
   useEffect(() => {
-    if (user) {
-      const userScores = getUserScores(user.id);
-      setResults(userScores);
-    }
+    const load = async () => {
+      const [allTime, weekly, quizList] = await Promise.all([
+        getAllTimeLeaderboard(),
+        getWeeklyLeaderboard(),
+        fetchQuizzes(),
+      ]);
+      setAllTimeBoard(allTime);
+      setWeeklyBoard(weekly);
+      setQuizzes(quizList);
+      if (quizList.length > 0) {
+        setSelectedQuiz(quizList[0].id);
+      }
+      if (user) {
+        const userScores = await getUserScores(user.id);
+        setResults(userScores);
+      }
+      setLoading(false);
+    };
+    load();
   }, [user]);
-  
-  const handleClearScores = () => {
-    if (user) {
-      clearUserScores(user.id);
+
+  useEffect(() => {
+    if (!selectedQuiz) return;
+    getQuizLeaderboard(selectedQuiz).then(setQuizBoard);
+  }, [selectedQuiz]);
+
+  const handleClearScores = async () => {
+    if (!user) return;
+    try {
+      await clearUserScores(user.id);
       setResults([]);
-      toast({
-        title: "Scores cleared",
-        description: "Your quiz history has been deleted.",
-      });
+      toast({ title: "Scores cleared", description: "Your quiz history has been deleted." });
+    } catch {
+      toast({ title: "Failed to clear scores", variant: "destructive" });
     }
   };
-  
-  // Calculate statistics
+
+  if (loading) {
+    return (
+      <div className="flex h-[50vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   const totalQuizzes = results.length;
-  const averageScore = totalQuizzes > 0
-    ? Math.round(results.reduce((acc, result) => acc + (result.score / result.totalQuestions * 100), 0) / totalQuizzes)
-    : 0;
-  
-  // Prepare chart data
-  const chartData = results.map(result => ({
-    name: result.quizTitle,
-    score: Math.round(result.score / result.totalQuestions * 100),
+  const averageScore =
+    totalQuizzes > 0
+      ? Math.round(
+          results.reduce((acc, r) => acc + (r.score / r.totalQuestions) * 100, 0) / totalQuizzes
+        )
+      : 0;
+
+  const chartData = results.map((r) => ({
+    name: r.quizTitle,
+    score: Math.round((r.score / r.totalQuestions) * 100),
   }));
-  
+
   return (
     <div className="container mx-auto px-4 py-8">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
         <div>
-          <h1 className="text-3xl font-bold">Your Dashboard</h1>
-          <p className="text-muted-foreground">
-            Track your quiz progress and performance
-          </p>
+          <h1 className="text-3xl font-bold">Dashboard</h1>
+          <p className="text-muted-foreground">Your stats & leaderboards</p>
         </div>
         <Link to="/">
           <Button>Take a New Quiz</Button>
         </Link>
       </div>
-      
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
         <Card>
           <CardHeader className="pb-2">
@@ -78,25 +175,26 @@ const Dashboard = () => {
           <CardHeader className="pb-2">
             <CardDescription>Latest Quiz</CardDescription>
             <CardTitle className="text-xl">
-              {results.length > 0 
-                ? results[results.length - 1].quizTitle 
-                : "No quizzes taken yet"}
+              {results.length > 0 ? results[0].quizTitle : "No quizzes taken yet"}
             </CardTitle>
           </CardHeader>
         </Card>
       </div>
-      
+
       <Tabs defaultValue="performance" className="w-full">
         <TabsList className="mb-6">
-          <TabsTrigger value="performance">Performance</TabsTrigger>
-          <TabsTrigger value="history">Quiz History</TabsTrigger>
+          <TabsTrigger value="performance">My Performance</TabsTrigger>
+          <TabsTrigger value="history">My History</TabsTrigger>
+          <TabsTrigger value="weekly">Weekly Board</TabsTrigger>
+          <TabsTrigger value="alltime">All Time Board</TabsTrigger>
+          <TabsTrigger value="quizboard">Quiz Board</TabsTrigger>
         </TabsList>
-        
+
         <TabsContent value="performance">
           <Card>
             <CardHeader>
               <CardTitle>Quiz Performance</CardTitle>
-              <CardDescription>See how you've performed across different quizzes</CardDescription>
+              <CardDescription>Your scores across quizzes</CardDescription>
             </CardHeader>
             <CardContent>
               {chartData.length > 0 ? (
@@ -112,19 +210,19 @@ const Dashboard = () => {
                 </div>
               ) : (
                 <div className="text-center py-12 text-muted-foreground">
-                  <p>Take some quizzes to see your performance data!</p>
+                  Take some quizzes to see your performance!
                 </div>
               )}
             </CardContent>
           </Card>
         </TabsContent>
-        
+
         <TabsContent value="history">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
                 <CardTitle>Quiz History</CardTitle>
-                <CardDescription>Your recent quiz attempts</CardDescription>
+                <CardDescription>Your recent attempts</CardDescription>
               </div>
               {results.length > 0 && (
                 <AlertDialog>
@@ -140,9 +238,7 @@ const Dashboard = () => {
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction onClick={handleClearScores}>
-                        Delete
-                      </AlertDialogAction>
+                      <AlertDialogAction onClick={handleClearScores}>Delete</AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
@@ -160,28 +256,85 @@ const Dashboard = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {[...results]
-                        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-                        .map((result, index) => (
-                          <tr key={index} className="border-b">
-                            <td className="py-3 px-2">{result.quizTitle}</td>
-                            <td className="text-center py-3 px-2">
-                              {result.score}/{result.totalQuestions} 
-                              ({Math.round((result.score / result.totalQuestions) * 100)}%)
-                            </td>
-                            <td className="text-center py-3 px-2">
-                              {format(parseISO(result.date), "MMM d, yyyy")}
-                            </td>
-                          </tr>
-                        ))}
+                      {results.map((result, index) => (
+                        <tr key={index} className="border-b">
+                          <td className="py-3 px-2">{result.quizTitle}</td>
+                          <td className="text-center py-3 px-2">
+                            {result.score}/{result.totalQuestions} (
+                            {Math.round((result.score / result.totalQuestions) * 100)}%)
+                          </td>
+                          <td className="text-center py-3 px-2">
+                            {format(parseISO(result.date), "MMM d, yyyy")}
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
               ) : (
                 <div className="text-center py-12 text-muted-foreground">
-                  <p>No quiz history yet. Take a quiz to see your results here!</p>
+                  No quiz history yet. Take a quiz!
                 </div>
               )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="weekly">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Trophy className="h-5 w-5 text-yellow-500" />
+                Weekly Leaderboard
+              </CardTitle>
+              <CardDescription>Top scores from the past 7 days</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <LeaderboardTable entries={weeklyBoard} currentUserId={user?.id} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="alltime">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Trophy className="h-5 w-5 text-yellow-500" />
+                All Time Leaderboard
+              </CardTitle>
+              <CardDescription>Best scores ever recorded</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <LeaderboardTable entries={allTimeBoard} currentUserId={user?.id} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="quizboard">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Trophy className="h-5 w-5 text-yellow-500" />
+                Quiz Leaderboard
+              </CardTitle>
+              <CardDescription>Top scores for a specific quiz</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="mb-4">
+                <Select value={selectedQuiz} onValueChange={setSelectedQuiz}>
+                  <SelectTrigger className="w-64">
+                    <SelectValue placeholder="Select a quiz" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {quizzes.map((q) => (
+                      <SelectItem key={q.id} value={q.id}>
+                        {q.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <LeaderboardTable entries={quizBoard} currentUserId={user?.id} />
             </CardContent>
           </Card>
         </TabsContent>

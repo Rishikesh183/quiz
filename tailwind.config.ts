@@ -63,6 +63,8 @@ export default {
 					border: 'hsl(var(--sidebar-border))',
 					ring: 'hsl(var(--sidebar-ring))'
 				},
+				page: 'hsl(var(--page))',
+				'page-card': 'hsl(var(--page-card))',
 				quiz: {
 					primary: '#6366f1',
 					secondary: '#8b5cf6',

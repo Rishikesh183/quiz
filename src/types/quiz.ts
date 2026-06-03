@@ -21,6 +21,7 @@ export interface QuizResult {
   score: number;
   totalQuestions: number;
   date: string;
+  timeTaken?: number; // seconds
 }
 
 export interface UserScore {
