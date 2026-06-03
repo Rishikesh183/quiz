@@ -64,7 +64,7 @@ const Quizzes = () => {
               <div className="w-px h-4 bg-border" />
               <div className="flex items-center gap-2 text-muted-foreground">
                 <Zap className="h-4 w-4 text-fuchsia-500" />
-                <span>Timed Exams</span>
+                <span>Timed Quizzes</span>
               </div>
             </div>
           </div>
