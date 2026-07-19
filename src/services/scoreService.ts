@@ -12,12 +12,41 @@ export interface LeaderboardEntry {
   created_at: string;
 }
 
+const ADMIN_LS_KEY = "cricmawa_admin_scores";
+
+export const saveAdminScoreLocally = (userId: string, result: QuizResult): void => {
+  const raw = localStorage.getItem(ADMIN_LS_KEY);
+  const all: Record<string, QuizResult[]> = raw ? JSON.parse(raw) : {};
+  if (!all[userId]) all[userId] = [];
+  all[userId].unshift(result);
+  localStorage.setItem(ADMIN_LS_KEY, JSON.stringify(all));
+};
+
+export const getAdminScoresLocally = (userId: string): QuizResult[] => {
+  const raw = localStorage.getItem(ADMIN_LS_KEY);
+  if (!raw) return [];
+  const all: Record<string, QuizResult[]> = JSON.parse(raw);
+  return all[userId] ?? [];
+};
+
+export const clearAdminScoresLocally = (userId: string): void => {
+  const raw = localStorage.getItem(ADMIN_LS_KEY);
+  if (!raw) return;
+  const all: Record<string, QuizResult[]> = JSON.parse(raw);
+  delete all[userId];
+  localStorage.setItem(ADMIN_LS_KEY, JSON.stringify(all));
+};
+
 export const saveQuizResult = async (
   userId: string,
   userName: string,
   result: QuizResult,
   isAdmin = false
 ): Promise<void> => {
+  if (isAdmin) {
+    saveAdminScoreLocally(userId, result);
+    return;
+  }
   const { error } = await supabase.from("quiz_scores").insert({
     user_id: userId,
     user_name: userName,
@@ -27,7 +56,6 @@ export const saveQuizResult = async (
     total_questions: result.totalQuestions,
     percentage: Math.round((result.score / result.totalQuestions) * 100),
     time_taken: result.timeTaken ?? null,
-    is_admin: isAdmin,
     created_at: result.date,
   });
   if (error) throw error;
@@ -63,7 +91,6 @@ export const hasUserPlayedQuiz = async (
     .select("id")
     .eq("user_id", userId)
     .eq("quiz_id", quizId)
-    .eq("is_admin", false)
     .limit(1);
   if (error) throw error;
   return (data ?? []).length > 0;
@@ -81,7 +108,6 @@ export const getAllTimeLeaderboard = async (): Promise<LeaderboardEntry[]> => {
   const { data, error } = await supabase
     .from("quiz_scores")
     .select("user_id, user_name, quiz_id, quiz_title, score, total_questions, percentage, created_at")
-    .eq("is_admin", false)
     .order("percentage", { ascending: false })
     .order("created_at", { ascending: true })
     .limit(50);
@@ -112,7 +138,6 @@ export const getQuizLeaderboard = async (quizId: string): Promise<LeaderboardEnt
     .from("quiz_scores")
     .select("user_id, user_name, quiz_id, quiz_title, score, total_questions, percentage, created_at")
     .eq("quiz_id", quizId)
-    .eq("is_admin", false)
     .order("percentage", { ascending: false })
     .order("created_at", { ascending: true })
     .limit(50);

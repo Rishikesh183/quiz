@@ -1,17 +1,19 @@
 import { useUser } from "@clerk/clerk-react";
 import { useState, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2, Plus, Trash2, Save, Upload, FileJson, CheckCircle, XCircle } from "lucide-react";
+import { Loader2, Plus, Trash2, Save, Upload, FileJson, CheckCircle, XCircle, Radio, ExternalLink } from "lucide-react";
 import { createQuiz, fetchQuizzes, deleteQuiz } from "@/services/quizService";
-import { Quiz } from "@/types/quiz";
+import { createLiveEvent, fetchLiveEvents, deleteLiveEvent } from "@/services/liveQuizService";
+import { Quiz, LiveQuizEvent } from "@/types/quiz";
 import { useToast } from "@/hooks/use-toast";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const ADMIN_IDS = (import.meta.env.VITE_ADMIN_USER_IDS as string | undefined)
   ?.split(",")
@@ -111,6 +113,14 @@ const Admin = () => {
   const [loadingQuizzes, setLoadingQuizzes] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  // Live quiz state
+  const [liveEvents, setLiveEvents] = useState<LiveQuizEvent[]>([]);
+  const [loadingEvents, setLoadingEvents] = useState(true);
+  const [liveQuizId, setLiveQuizId] = useState("");
+  const [liveScheduledAt, setLiveScheduledAt] = useState("");
+  const [liveDurationSec, setLiveDurationSec] = useState("10");
+  const [savingLive, setSavingLive] = useState(false);
+
   // Manual form state
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -132,6 +142,9 @@ const Admin = () => {
     fetchQuizzes()
       .then(setQuizzes)
       .finally(() => setLoadingQuizzes(false));
+    fetchLiveEvents()
+      .then(setLiveEvents)
+      .finally(() => setLoadingEvents(false));
   }, [user, isLoaded, navigate]);
 
   if (!isLoaded) {
@@ -273,6 +286,63 @@ const Admin = () => {
     setImportingSaving(false);
   };
 
+  // --- Live quiz handlers ---
+  const handleScheduleLive = async () => {
+    if (!liveQuizId || !liveScheduledAt) {
+      toast({ title: "Select a quiz and scheduled time", variant: "destructive" });
+      return;
+    }
+    const durationSec = parseInt(liveDurationSec, 10);
+    if (isNaN(durationSec) || durationSec < 5 || durationSec > 300) {
+      toast({ title: "Duration must be between 5 and 300 seconds", variant: "destructive" });
+      return;
+    }
+    const quiz = quizzes.find((q) => q.id === liveQuizId);
+    if (!quiz) return;
+    setSavingLive(true);
+    try {
+      await createLiveEvent(
+        quiz.id,
+        quiz.title,
+        new Date(liveScheduledAt),
+        durationSec * 1000,
+        user!.id
+      );
+      toast({ title: "Live quiz scheduled!" });
+      setLiveQuizId("");
+      setLiveScheduledAt("");
+      setLiveDurationSec("10");
+      setLiveEvents(await fetchLiveEvents());
+    } catch {
+      toast({ title: "Failed to schedule live quiz", variant: "destructive" });
+    } finally {
+      setSavingLive(false);
+    }
+  };
+
+  const handleDeleteLiveEvent = async (eventId: string) => {
+    try {
+      await deleteLiveEvent(eventId);
+      setLiveEvents((prev) => prev.filter((e) => e.id !== eventId));
+      toast({ title: "Live event deleted" });
+    } catch {
+      toast({ title: "Failed to delete event", variant: "destructive" });
+    }
+  };
+
+  const statusBadge = (status: LiveQuizEvent["status"]) => {
+    const map = {
+      scheduled: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
+      active: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",
+      completed: "bg-muted text-muted-foreground",
+    };
+    return (
+      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${map[status]}`}>
+        {status}
+      </span>
+    );
+  };
+
   // --- Delete ---
   const handleDelete = async (quizId: string) => {
     try {
@@ -340,6 +410,9 @@ const Admin = () => {
         <TabsList className="mb-6">
           <TabsTrigger value="manual">Manual</TabsTrigger>
           <TabsTrigger value="json">Import JSON</TabsTrigger>
+          <TabsTrigger value="live" className="flex items-center gap-1.5">
+            <Radio className="h-3.5 w-3.5" /> Live Quiz
+          </TabsTrigger>
         </TabsList>
 
         {/* Manual form */}
@@ -412,6 +485,125 @@ const Admin = () => {
                 {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Save className="h-4 w-4 mr-2" />}
                 {saving ? "Saving..." : "Save Quiz"}
               </Button>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Live quiz scheduling */}
+        <TabsContent value="live">
+          <Card className="mb-6">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Radio className="h-5 w-5 text-green-500" /> Schedule Live Quiz
+              </CardTitle>
+              <CardDescription>
+                Pick a quiz, set a time and question duration. All players answer simultaneously with speed-based scoring.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label>Quiz *</Label>
+                <Select value={liveQuizId} onValueChange={setLiveQuizId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select a quiz" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {quizzes.map((q) => (
+                      <SelectItem key={q.id} value={q.id}>
+                        {q.title} ({q.questions.length} questions)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="liveTime">Scheduled At *</Label>
+                  <Input
+                    id="liveTime"
+                    type="datetime-local"
+                    value={liveScheduledAt}
+                    onChange={(e) => setLiveScheduledAt(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="liveDuration">Seconds Per Question *</Label>
+                  <Input
+                    id="liveDuration"
+                    type="number"
+                    min="5"
+                    max="300"
+                    value={liveDurationSec}
+                    onChange={(e) => setLiveDurationSec(e.target.value)}
+                    placeholder="10"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Max points per question: {liveDurationSec ? parseInt(liveDurationSec) * 10 : "—"}
+                  </p>
+                </div>
+              </div>
+              <Button onClick={handleScheduleLive} disabled={savingLive} className="w-full">
+                {savingLive ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Radio className="h-4 w-4 mr-2" />}
+                {savingLive ? "Scheduling..." : "Schedule Live Quiz"}
+              </Button>
+            </CardContent>
+          </Card>
+
+          {/* Existing live events */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Live Events ({liveEvents.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {loadingEvents ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : liveEvents.length === 0 ? (
+                <p className="text-muted-foreground">No live events yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {liveEvents.map((evt) => (
+                    <div key={evt.id} className="flex items-center justify-between border rounded-md px-4 py-3">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium">{evt.quiz_title}</p>
+                          {statusBadge(evt.status)}
+                        </div>
+                        <p className="text-sm text-muted-foreground">
+                          {new Date(evt.scheduled_at).toLocaleString()} · {evt.question_duration_ms / 1000}s/question
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {evt.status !== "completed" && (
+                          <Button variant="outline" size="sm" asChild>
+                            <Link to={`/live-control/${evt.id}`}>
+                              <ExternalLink className="h-4 w-4 mr-1" /> Control
+                            </Link>
+                          </Button>
+                        )}
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive">
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Delete live event?</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                Deletes event and all answers/scores. Cannot be undone.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancel</AlertDialogCancel>
+                              <AlertDialogAction onClick={() => handleDeleteLiveEvent(evt.id)}>Delete</AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

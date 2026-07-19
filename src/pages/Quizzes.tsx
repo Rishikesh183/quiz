@@ -2,18 +2,24 @@ import { Link } from "react-router-dom";
 import { useUser } from "@clerk/clerk-react";
 import { useEffect, useState } from "react";
 import { fetchQuizzes } from "@/services/quizService";
-import { Quiz } from "@/types/quiz";
-import { Loader2, ArrowRight, BookOpen, Trophy, Zap } from "lucide-react";
+import { fetchLiveEvents } from "@/services/liveQuizService";
+import { Quiz, LiveQuizEvent } from "@/types/quiz";
+import { Loader2, ArrowRight, BookOpen, Trophy, Zap, Radio, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const Quizzes = () => {
   const { isSignedIn } = useUser();
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+  const [liveEvents, setLiveEvents] = useState<LiveQuizEvent[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchQuizzes()
-      .then(setQuizzes)
+    Promise.all([fetchQuizzes(), fetchLiveEvents()])
+      .then(([q, e]) => {
+        setQuizzes(q);
+        // show only scheduled + active events
+        setLiveEvents(e.filter((ev) => ev.status !== "completed"));
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -81,6 +87,22 @@ const Quizzes = () => {
       )}
 
       <div className="container mx-auto px-4 pb-20">
+        {/* Live events section */}
+        {liveEvents.length > 0 && (
+          <div className="mb-10">
+            <div className="flex items-center gap-2 mb-4">
+              <Radio className="h-4 w-4 text-green-500 animate-pulse" />
+              <h2 className="text-lg font-bold">Live &amp; Upcoming</h2>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {liveEvents.map((evt) => (
+                <LiveEventCard key={evt.id} event={evt} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Regular quizzes */}
         {quizzes.length === 0 ? (
           <div className="text-center py-24 text-muted-foreground">No quizzes available yet.</div>
         ) : (
@@ -92,6 +114,62 @@ const Quizzes = () => {
         )}
       </div>
     </div>
+  );
+};
+
+const LiveEventCard = ({ event }: { event: LiveQuizEvent }) => {
+  const isActive = event.status === "active";
+  const [countdown, setCountdown] = useState("");
+
+  useEffect(() => {
+    if (isActive) { setCountdown("LIVE NOW"); return; }
+    const tick = () => {
+      const diff = new Date(event.scheduled_at).getTime() - Date.now();
+      if (diff <= 0) { setCountdown("Starting soon"); return; }
+      const h = Math.floor(diff / 3600000);
+      const m = Math.floor((diff % 3600000) / 60000);
+      const s = Math.floor((diff % 60000) / 1000);
+      setCountdown(h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${s}s` : `${s}s`);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [event.scheduled_at, isActive]);
+
+  return (
+    <Link to={`/live/${event.id}`} className="group block">
+      <div className={cn(
+        "relative rounded-2xl overflow-hidden border bg-page-card transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl",
+        isActive
+          ? "border-green-500/50 hover:border-green-500 hover:shadow-green-500/20"
+          : "border-border hover:border-indigo-500/30 hover:shadow-indigo-500/10"
+      )}>
+        <div className={cn(
+          "h-24 flex items-center justify-center",
+          isActive ? "bg-gradient-to-br from-green-600 to-emerald-600" : "bg-gradient-to-br from-indigo-600 to-purple-600"
+        )}>
+          <Radio className={cn("h-10 w-10 text-white/60", isActive && "animate-pulse")} />
+        </div>
+        <div className="p-4">
+          <div className="flex items-center gap-2 mb-1">
+            {isActive ? (
+              <span className="text-xs font-bold text-green-500 uppercase tracking-wide flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse inline-block" /> Live
+              </span>
+            ) : (
+              <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                <Clock className="h-3 w-3" /> Starts in
+              </span>
+            )}
+          </div>
+          <h3 className="font-bold text-foreground group-hover:text-indigo-500 dark:group-hover:text-indigo-300 transition-colors">
+            {event.quiz_title}
+          </h3>
+          <p className="text-sm font-semibold tabular-nums mt-1 text-muted-foreground">{countdown}</p>
+          <p className="text-xs text-muted-foreground mt-2">{event.question_duration_ms / 1000}s per question · speed scoring</p>
+        </div>
+      </div>
+    </Link>
   );
 };
 

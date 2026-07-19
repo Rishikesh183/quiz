@@ -10,6 +10,8 @@ import Quizzes from "./pages/Quizzes";
 import Quiz from "./pages/Quiz";
 import Dashboard from "./pages/Dashboard";
 import Admin from "./pages/Admin";
+import LiveQuiz from "./pages/LiveQuiz";
+import LiveControl from "./pages/LiveControl";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -26,6 +28,15 @@ const App = () => (
             <Routes>
               <Route path="/" element={<Quizzes />} />
               <Route path="/quiz/:quizId" element={<Quiz />} />
+              <Route path="/live/:eventId" element={<LiveQuiz />} />
+              <Route
+                path="/live-control/:eventId"
+                element={
+                  <ProtectedRoute>
+                    <LiveControl />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/dashboard"
                 element={

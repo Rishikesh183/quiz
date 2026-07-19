@@ -11,15 +11,21 @@ import {
   getAllTimeLeaderboard,
   getWeeklyLeaderboard,
   getQuizLeaderboard,
+  getAdminScoresLocally,
+  clearAdminScoresLocally,
   LeaderboardEntry,
 } from "@/services/scoreService";
+import { getUserLiveScores } from "@/services/liveQuizService";
+
+const ADMIN_IDS = (import.meta.env.VITE_ADMIN_USER_IDS as string | undefined)
+  ?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
 import { fetchQuizzes } from "@/services/quizService";
-import { QuizResult, Quiz } from "@/types/quiz";
+import { QuizResult, Quiz, LiveQuizScore } from "@/types/quiz";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { format, parseISO } from "date-fns";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Trophy, Medal } from "lucide-react";
+import { Loader2, Trophy, Medal, Radio } from "lucide-react";
 
 const RankBadge = ({ rank }: { rank: number }) => {
   if (rank === 1) return <Trophy className="h-5 w-5 text-yellow-500" />;
@@ -85,14 +91,15 @@ const Dashboard = () => {
   const [quizBoard, setQuizBoard] = useState<LeaderboardEntry[]>([]);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [selectedQuiz, setSelectedQuiz] = useState<string>("");
+  const [liveScores, setLiveScores] = useState<LiveQuizScore[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
       const [allTime, weekly, quizList] = await Promise.all([
-        getAllTimeLeaderboard(),
-        getWeeklyLeaderboard(),
-        fetchQuizzes(),
+        getAllTimeLeaderboard().catch(() => []),
+        getWeeklyLeaderboard().catch(() => []),
+        fetchQuizzes().catch(() => []),
       ]);
       setAllTimeBoard(allTime);
       setWeeklyBoard(weekly);
@@ -101,8 +108,13 @@ const Dashboard = () => {
         setSelectedQuiz(quizList[0].id);
       }
       if (user) {
-        const userScores = await getUserScores(user.id);
+        const isAdmin = ADMIN_IDS.includes(user.id);
+        const userScores = isAdmin
+          ? getAdminScoresLocally(user.id)
+          : await getUserScores(user.id).catch(() => []);
+        const userLiveScores = await getUserLiveScores(user.id).catch(() => []);
         setResults(userScores);
+        setLiveScores(userLiveScores);
       }
       setLoading(false);
     };
@@ -117,7 +129,11 @@ const Dashboard = () => {
   const handleClearScores = async () => {
     if (!user) return;
     try {
-      await clearUserScores(user.id);
+      if (ADMIN_IDS.includes(user.id)) {
+        clearAdminScoresLocally(user.id);
+      } else {
+        await clearUserScores(user.id);
+      }
       setResults([]);
       toast({ title: "Scores cleared", description: "Your quiz history has been deleted." });
     } catch {
@@ -185,6 +201,9 @@ const Dashboard = () => {
         <TabsList className="mb-6">
           <TabsTrigger value="performance">My Performance</TabsTrigger>
           <TabsTrigger value="history">My History</TabsTrigger>
+          <TabsTrigger value="live" className="flex items-center gap-1.5">
+            <Radio className="h-3.5 w-3.5 text-green-500" /> Arena
+          </TabsTrigger>
           <TabsTrigger value="weekly">Weekly Board</TabsTrigger>
           <TabsTrigger value="alltime">All Time Board</TabsTrigger>
           <TabsTrigger value="quizboard">Quiz Board</TabsTrigger>
@@ -274,6 +293,53 @@ const Dashboard = () => {
               ) : (
                 <div className="text-center py-12 text-muted-foreground">
                   No quiz history yet. Take a quiz!
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="live">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Radio className="h-5 w-5 text-green-500" /> Arena Scores
+              </CardTitle>
+              <CardDescription>Your live quiz results — scored by answer speed</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {liveScores.length === 0 ? (
+                <div className="text-center py-12 text-muted-foreground">
+                  No live quiz attempts yet. Join a live event to compete!
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="border-b text-sm text-muted-foreground">
+                        <th className="text-left py-3 px-2">Quiz</th>
+                        <th className="text-center py-3 px-2">Points</th>
+                        <th className="text-center py-3 px-2">Correct</th>
+                        <th className="text-center py-3 px-2">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {liveScores.map((s) => (
+                        <tr key={s.id} className="border-b">
+                          <td className="py-3 px-2 font-medium">{s.quiz_title}</td>
+                          <td className="py-3 px-2 text-center font-semibold tabular-nums">
+                            {s.total_points.toFixed(2)}
+                          </td>
+                          <td className="py-3 px-2 text-center text-muted-foreground">
+                            {s.correct_answers}/{s.total_questions}
+                          </td>
+                          <td className="py-3 px-2 text-center text-sm">
+                            {format(parseISO(s.finished_at), "MMM d, yyyy")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </CardContent>
