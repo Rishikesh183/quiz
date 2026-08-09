@@ -16,9 +16,7 @@ import {
   LeaderboardEntry,
 } from "@/services/scoreService";
 import { getUserLiveScores } from "@/services/liveQuizService";
-
-const ADMIN_IDS = (import.meta.env.VITE_ADMIN_USER_IDS as string | undefined)
-  ?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
+import { isAdmin } from "@/lib/admin";
 import { fetchQuizzes } from "@/services/quizService";
 import { QuizResult, Quiz, LiveQuizScore } from "@/types/quiz";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
@@ -96,10 +94,15 @@ const Dashboard = () => {
 
   useEffect(() => {
     const load = async () => {
+      const logFail = (label: string) => (e: unknown) => {
+        console.error(`[dashboard] ${label} failed`, e);
+        toast({ title: `Failed to load ${label}`, variant: "destructive" });
+        return [];
+      };
       const [allTime, weekly, quizList] = await Promise.all([
-        getAllTimeLeaderboard().catch(() => []),
-        getWeeklyLeaderboard().catch(() => []),
-        fetchQuizzes().catch(() => []),
+        getAllTimeLeaderboard().catch(logFail("all-time leaderboard")),
+        getWeeklyLeaderboard().catch(logFail("weekly leaderboard")),
+        fetchQuizzes().catch(logFail("quizzes")),
       ]);
       setAllTimeBoard(allTime);
       setWeeklyBoard(weekly);
@@ -108,8 +111,7 @@ const Dashboard = () => {
         setSelectedQuiz(quizList[0].id);
       }
       if (user) {
-        const isAdmin = ADMIN_IDS.includes(user.id);
-        const userScores = isAdmin
+        const userScores = isAdmin(user.id)
           ? getAdminScoresLocally(user.id)
           : await getUserScores(user.id).catch(() => []);
         const userLiveScores = await getUserLiveScores(user.id).catch(() => []);
@@ -119,24 +121,31 @@ const Dashboard = () => {
       setLoading(false);
     };
     load();
-  }, [user]);
+  }, [user, toast]);
 
   useEffect(() => {
     if (!selectedQuiz) return;
-    getQuizLeaderboard(selectedQuiz).then(setQuizBoard);
-  }, [selectedQuiz]);
+    getQuizLeaderboard(selectedQuiz)
+      .then(setQuizBoard)
+      .catch((e) => {
+        console.error("[dashboard] quiz leaderboard failed", e);
+        toast({ title: "Failed to load quiz leaderboard", variant: "destructive" });
+        setQuizBoard([]);
+      });
+  }, [selectedQuiz, toast]);
 
   const handleClearScores = async () => {
     if (!user) return;
     try {
-      if (ADMIN_IDS.includes(user.id)) {
+      if (isAdmin(user.id)) {
         clearAdminScoresLocally(user.id);
       } else {
         await clearUserScores(user.id);
       }
       setResults([]);
       toast({ title: "Scores cleared", description: "Your quiz history has been deleted." });
-    } catch {
+    } catch (e) {
+      console.error(e);
       toast({ title: "Failed to clear scores", variant: "destructive" });
     }
   };

@@ -9,16 +9,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2, Plus, Trash2, Save, Upload, FileJson, CheckCircle, XCircle, Radio, ExternalLink } from "lucide-react";
 import { createQuiz, fetchQuizzes, deleteQuiz } from "@/services/quizService";
-import { createLiveEvent, fetchLiveEvents, deleteLiveEvent } from "@/services/liveQuizService";
+import { createLiveEvent, fetchLiveEvents, deleteLiveEvent, MS_PER_POINT } from "@/services/liveQuizService";
 import { Quiz, LiveQuizEvent } from "@/types/quiz";
 import { useToast } from "@/hooks/use-toast";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-
-const ADMIN_IDS = (import.meta.env.VITE_ADMIN_USER_IDS as string | undefined)
-  ?.split(",")
-  .map((s) => s.trim())
-  .filter(Boolean) ?? [];
+import { isAdmin } from "@/lib/admin";
 
 interface QuestionDraft {
   question: string;
@@ -42,6 +38,9 @@ interface ParseResult {
   valid: JsonQuizInput[];
   errors: string[];
 }
+
+const MIN_LIVE_DURATION_SEC = 5;
+const MAX_LIVE_DURATION_SEC = 300;
 
 const emptyQuestion = (): QuestionDraft => ({
   question: "",
@@ -135,7 +134,7 @@ const Admin = () => {
 
   useEffect(() => {
     if (!isLoaded) return;
-    if (!user || !ADMIN_IDS.includes(user.id)) {
+    if (!isAdmin(user?.id)) {
       navigate("/");
       return;
     }
@@ -155,7 +154,7 @@ const Admin = () => {
     );
   }
 
-  if (!user || !ADMIN_IDS.includes(user.id)) return null;
+  if (!isAdmin(user?.id)) return null;
 
   // --- Manual form handlers ---
   const addQuestion = () => setQuestions((prev) => [...prev, emptyQuestion()]);
@@ -213,7 +212,8 @@ const Admin = () => {
       setTitle(""); setDescription(""); setCategory(""); setImage("");
       setQuestions([emptyQuestion()]);
       setQuizzes(await fetchQuizzes());
-    } catch {
+    } catch (e) {
+      console.error(e);
       toast({ title: "Failed to create quiz", variant: "destructive" });
     } finally {
       setSaving(false);
@@ -272,7 +272,8 @@ const Admin = () => {
           user.id
         );
         created++;
-      } catch {
+      } catch (e) {
+        console.error(e);
         failed++;
       }
     }
@@ -293,8 +294,8 @@ const Admin = () => {
       return;
     }
     const durationSec = parseInt(liveDurationSec, 10);
-    if (isNaN(durationSec) || durationSec < 5 || durationSec > 300) {
-      toast({ title: "Duration must be between 5 and 300 seconds", variant: "destructive" });
+    if (isNaN(durationSec) || durationSec < MIN_LIVE_DURATION_SEC || durationSec > MAX_LIVE_DURATION_SEC) {
+      toast({ title: `Duration must be between ${MIN_LIVE_DURATION_SEC} and ${MAX_LIVE_DURATION_SEC} seconds`, variant: "destructive" });
       return;
     }
     const quiz = quizzes.find((q) => q.id === liveQuizId);
@@ -313,7 +314,8 @@ const Admin = () => {
       setLiveScheduledAt("");
       setLiveDurationSec("10");
       setLiveEvents(await fetchLiveEvents());
-    } catch {
+    } catch (e) {
+      console.error(e);
       toast({ title: "Failed to schedule live quiz", variant: "destructive" });
     } finally {
       setSavingLive(false);
@@ -325,7 +327,8 @@ const Admin = () => {
       await deleteLiveEvent(eventId);
       setLiveEvents((prev) => prev.filter((e) => e.id !== eventId));
       toast({ title: "Live event deleted" });
-    } catch {
+    } catch (e) {
+      console.error(e);
       toast({ title: "Failed to delete event", variant: "destructive" });
     }
   };
@@ -349,7 +352,8 @@ const Admin = () => {
       await deleteQuiz(quizId);
       setQuizzes((prev) => prev.filter((q) => q.id !== quizId));
       toast({ title: "Quiz deleted" });
-    } catch {
+    } catch (e) {
+      console.error(e);
       toast({ title: "Failed to delete quiz", variant: "destructive" });
     }
   };
@@ -531,14 +535,14 @@ const Admin = () => {
                   <Input
                     id="liveDuration"
                     type="number"
-                    min="5"
-                    max="300"
+                    min={MIN_LIVE_DURATION_SEC}
+                    max={MAX_LIVE_DURATION_SEC}
                     value={liveDurationSec}
                     onChange={(e) => setLiveDurationSec(e.target.value)}
                     placeholder="10"
                   />
                   <p className="text-xs text-muted-foreground">
-                    Max points per question: {liveDurationSec ? parseInt(liveDurationSec) * 10 : "—"}
+                    Max points per question: {liveDurationSec ? (parseInt(liveDurationSec) * 1000) / MS_PER_POINT : "—"}
                   </p>
                 </div>
               </div>

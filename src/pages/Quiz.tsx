@@ -13,6 +13,7 @@ import { saveQuizResult, hasUserPlayedQuiz } from "@/services/scoreService";
 import { Quiz as QuizType, QuizResult } from "@/types/quiz";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+import { isAdmin } from "@/lib/admin";
 
 const formatTime = (seconds: number) => {
   const m = Math.floor(seconds / 60).toString().padStart(2, "0");
@@ -20,14 +21,19 @@ const formatTime = (seconds: number) => {
   return `${m}:${s}`;
 };
 
-const ADMIN_IDS = (import.meta.env.VITE_ADMIN_USER_IDS as string | undefined)
-  ?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
+const PASS_THRESHOLD_PERCENT = 70;
+
+const scoreQuiz = (quiz: QuizType, answers: Record<number, string>) =>
+  quiz.questions.reduce(
+    (acc, q, i) => acc + (answers[i] === q.correctAnswer ? 1 : 0),
+    0
+  );
 
 const Quiz = () => {
   const { quizId } = useParams<{ quizId: string }>();
   const navigate = useNavigate();
   const { user, isSignedIn } = useUser();
-  const isAdmin = isSignedIn && user ? ADMIN_IDS.includes(user.id) : false;
+  const userIsAdmin = isSignedIn && user ? isAdmin(user.id) : false;
 
   const [quiz, setQuiz] = useState<QuizType | undefined>();
   const [loading, setLoading] = useState(true);
@@ -55,8 +61,7 @@ const Quiz = () => {
       setQuiz(q);
 
       if (isSignedIn && user) {
-        const adminCheck = ADMIN_IDS.includes(user.id);
-        const played = await hasUserPlayedQuiz(user.id, quizId, adminCheck);
+        const played = await hasUserPlayedQuiz(user.id, quizId, isAdmin(user.id));
         setAlreadyPlayed(played);
       }
       setLoading(false);
@@ -79,10 +84,7 @@ const Quiz = () => {
 
     if (isSignedIn && user) {
       setSaving(true);
-      const score = quiz.questions.reduce(
-        (acc, q, i) => acc + (answers[i] === q.correctAnswer ? 1 : 0),
-        0
-      );
+      const score = scoreQuiz(quiz, answers);
       const result: QuizResult = {
         quizId: quiz.id,
         quizTitle: quiz.title,
@@ -97,14 +99,15 @@ const Quiz = () => {
         user.primaryEmailAddress?.emailAddress ||
         "Anonymous";
       try {
-        await saveQuizResult(user.id, userName, result, isAdmin);
-      } catch {
+        await saveQuizResult(user.id, userName, result, userIsAdmin);
+      } catch (e) {
+        console.error(e);
         toast({ title: "Failed to save score", variant: "destructive" });
       } finally {
         setSaving(false);
       }
     }
-  }, [quiz, answers, elapsed, isSignedIn, user]);
+  }, [quiz, answers, elapsed, isSignedIn, user, userIsAdmin]);
 
   if (loading) {
     return (
@@ -147,10 +150,7 @@ const Quiz = () => {
 
   // ── Results screen ─────────────────────────────────────────────────────────
   if (submitted) {
-    const score = quiz.questions.reduce(
-      (acc, q, i) => acc + (answers[i] === q.correctAnswer ? 1 : 0),
-      0
-    );
+    const score = scoreQuiz(quiz, answers);
     const percentage = Math.round((score / totalQ) * 100);
 
     return (
@@ -178,7 +178,7 @@ const Quiz = () => {
             </div>
             <Progress value={percentage} className="h-3 mb-3" />
             <div className="flex justify-center">
-              {percentage >= 70 ? (
+              {percentage >= PASS_THRESHOLD_PERCENT ? (
                 <div className="flex items-center gap-2 text-green-600 font-medium">
                   <CheckCircle className="h-5 w-5" /> Great job! You passed.
                 </div>

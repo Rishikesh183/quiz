@@ -43,10 +43,8 @@ export const saveQuizResult = async (
   result: QuizResult,
   isAdmin = false
 ): Promise<void> => {
-  if (isAdmin) {
-    saveAdminScoreLocally(userId, result);
-    return;
-  }
+  if (isAdmin) saveAdminScoreLocally(userId, result);
+
   const { error } = await supabase.from("quiz_scores").insert({
     user_id: userId,
     user_name: userName,
@@ -56,6 +54,7 @@ export const saveQuizResult = async (
     total_questions: result.totalQuestions,
     percentage: Math.round((result.score / result.totalQuestions) * 100),
     time_taken: result.timeTaken ?? null,
+    is_admin: isAdmin,
     created_at: result.date,
   });
   if (error) throw error;
@@ -108,6 +107,7 @@ export const getAllTimeLeaderboard = async (): Promise<LeaderboardEntry[]> => {
   const { data, error } = await supabase
     .from("quiz_scores")
     .select("user_id, user_name, quiz_id, quiz_title, score, total_questions, percentage, created_at")
+    .eq("is_admin", false)
     .order("percentage", { ascending: false })
     .order("created_at", { ascending: true })
     .limit(50);
@@ -138,6 +138,7 @@ export const getQuizLeaderboard = async (quizId: string): Promise<LeaderboardEnt
     .from("quiz_scores")
     .select("user_id, user_name, quiz_id, quiz_title, score, total_questions, percentage, created_at")
     .eq("quiz_id", quizId)
+    .eq("is_admin", false)
     .order("percentage", { ascending: false })
     .order("created_at", { ascending: true })
     .limit(50);

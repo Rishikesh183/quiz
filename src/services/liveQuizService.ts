@@ -1,6 +1,9 @@
 import { supabase } from "@/lib/supabase";
 import { LiveQuizEvent, LiveQuizAnswer, LiveQuizScore } from "@/types/quiz";
 
+// ms of remaining time -> points. Also used by UI to display max points/question.
+export const MS_PER_POINT = 100;
+
 // ── Events ────────────────────────────────────────────────────────────────────
 
 export const createLiveEvent = async (
@@ -112,7 +115,7 @@ export const submitLiveAnswer = async (
   const startedAt = new Date(questionStartedAt).getTime();
   const responseMs = Math.max(0, Math.min(now - startedAt, questionDurationMs));
   const isCorrect = selectedOption === correctAnswer;
-  const pointsEarned = isCorrect ? (questionDurationMs - responseMs) / 100 : 0;
+  const pointsEarned = isCorrect ? (questionDurationMs - responseMs) / MS_PER_POINT : 0;
 
   const { error } = await supabase.from("live_quiz_answers").insert({
     event_id: eventId,

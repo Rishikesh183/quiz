@@ -15,11 +15,7 @@ import {
 import { fetchQuizById } from "@/services/quizService";
 import { LiveQuizEvent, LiveQuizScore, Quiz } from "@/types/quiz";
 import { useToast } from "@/hooks/use-toast";
-
-const ADMIN_IDS = (import.meta.env.VITE_ADMIN_USER_IDS as string | undefined)
-  ?.split(",")
-  .map((s) => s.trim())
-  .filter(Boolean) ?? [];
+import { isAdmin } from "@/lib/admin";
 
 const LiveControl = () => {
   const { eventId } = useParams<{ eventId: string }>();
@@ -43,7 +39,7 @@ const LiveControl = () => {
 
   useEffect(() => {
     if (!isLoaded) return;
-    if (!user || !ADMIN_IDS.includes(user.id)) {
+    if (!isAdmin(user?.id)) {
       navigate("/");
       return;
     }
@@ -101,7 +97,8 @@ const LiveControl = () => {
     try {
       await startLiveEvent(eventId);
       setAnswerCount(0);
-    } catch {
+    } catch (e) {
+      console.error(e);
       toast({ title: "Failed to start event", variant: "destructive" });
     } finally {
       setAdvancing(false);
@@ -118,7 +115,8 @@ const LiveControl = () => {
       if (next >= quiz.questions.length) {
         await refreshLeaderboard();
       }
-    } catch {
+    } catch (e) {
+      console.error(e);
       toast({ title: "Failed to advance question", variant: "destructive" });
     } finally {
       setAdvancing(false);

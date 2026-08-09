@@ -10,10 +10,12 @@ import {
   submitLiveAnswer,
   getUserAnswersForEvent,
   getLiveEventLeaderboard,
+  MS_PER_POINT,
 } from "@/services/liveQuizService";
 import { fetchQuizById } from "@/services/quizService";
 import { LiveQuizEvent, LiveQuizScore, Quiz, LiveQuizAnswer } from "@/types/quiz";
 import { cn } from "@/lib/utils";
+import { toast } from "@/hooks/use-toast";
 
 type Phase = "loading" | "lobby" | "question" | "waiting" | "completed";
 
@@ -94,7 +96,7 @@ const LiveQuiz = () => {
         setMyAnswers(answers);
       }
     });
-    return unsub;
+    return () => { unsub(); };
   }, [eventId, event, user, derivePhase, resetForQuestion]);
 
   // Countdown timer
@@ -132,8 +134,10 @@ const LiveQuiz = () => {
         event.question_duration_ms
       );
       setPointsEarned(pts);
-    } catch {
+    } catch (e) {
+      console.error(e);
       setLocked(false);
+      toast({ title: "Failed to submit answer", variant: "destructive" });
     }
   };
 
@@ -329,7 +333,7 @@ const LobbyScreen = ({
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Max points/question</span>
-              <span className="font-medium">{event.question_duration_ms / 100}</span>
+              <span className="font-medium">{event.question_duration_ms / MS_PER_POINT}</span>
             </div>
             <div className="border-t pt-3">
               <p className="text-xs text-muted-foreground mb-1">Starts in</p>
