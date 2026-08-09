@@ -15,10 +15,14 @@ import {
   clearAdminScoresLocally,
   LeaderboardEntry,
 } from "@/services/scoreService";
-import { getUserLiveScores } from "@/services/liveQuizService";
+import {
+  getUserLiveScores,
+  getLiveEventLeaderboard,
+  fetchCompletedLiveEvents,
+} from "@/services/liveQuizService";
 import { isAdmin } from "@/lib/admin";
 import { fetchQuizzes } from "@/services/quizService";
-import { QuizResult, Quiz, LiveQuizScore } from "@/types/quiz";
+import { QuizResult, Quiz, LiveQuizScore, LiveQuizEvent } from "@/types/quiz";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { format, parseISO } from "date-fns";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -90,6 +94,10 @@ const Dashboard = () => {
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [selectedQuiz, setSelectedQuiz] = useState<string>("");
   const [liveScores, setLiveScores] = useState<LiveQuizScore[]>([]);
+  const [liveEvents, setLiveEvents] = useState<LiveQuizEvent[]>([]);
+  const [selectedEvent, setSelectedEvent] = useState<string>("");
+  const [eventBoard, setEventBoard] = useState<LiveQuizScore[]>([]);
+  const [eventBoardLoading, setEventBoardLoading] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -99,16 +107,21 @@ const Dashboard = () => {
         toast({ title: `Failed to load ${label}`, variant: "destructive" });
         return [];
       };
-      const [allTime, weekly, quizList] = await Promise.all([
+      const [allTime, weekly, quizList, eventList] = await Promise.all([
         getAllTimeLeaderboard().catch(logFail("all-time leaderboard")),
         getWeeklyLeaderboard().catch(logFail("weekly leaderboard")),
         fetchQuizzes().catch(logFail("quizzes")),
+        fetchCompletedLiveEvents().catch(logFail("live events")),
       ]);
       setAllTimeBoard(allTime);
       setWeeklyBoard(weekly);
       setQuizzes(quizList);
+      setLiveEvents(eventList);
       if (quizList.length > 0) {
         setSelectedQuiz(quizList[0].id);
+      }
+      if (eventList.length > 0) {
+        setSelectedEvent(eventList[0].id);
       }
       if (user) {
         const userScores = isAdmin(user.id)
@@ -133,6 +146,22 @@ const Dashboard = () => {
         setQuizBoard([]);
       });
   }, [selectedQuiz, toast]);
+
+  useEffect(() => {
+    if (!selectedEvent) {
+      setEventBoard([]);
+      return;
+    }
+    setEventBoardLoading(true);
+    getLiveEventLeaderboard(selectedEvent)
+      .then(setEventBoard)
+      .catch((e) => {
+        console.error("[dashboard] arena leaderboard failed", e);
+        toast({ title: "Failed to load arena leaderboard", variant: "destructive" });
+        setEventBoard([]);
+      })
+      .finally(() => setEventBoardLoading(false));
+  }, [selectedEvent, toast]);
 
   const handleClearScores = async () => {
     if (!user) return;
@@ -172,34 +201,34 @@ const Dashboard = () => {
   }));
 
   return (
-    <div className="container mx-auto px-4 py-8">
+    <div className="container mx-auto px-4 py-8 max-w-full overflow-x-hidden">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
         <div>
-          <h1 className="text-3xl font-bold">Dashboard</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold">Dashboard</h1>
           <p className="text-muted-foreground">Your stats & leaderboards</p>
         </div>
-        <Link to="/">
-          <Button>Take a New Quiz</Button>
+        <Link to="/" className="w-full md:w-auto">
+          <Button className="w-full md:w-auto">Take a New Quiz</Button>
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 mb-8">
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Total Quizzes Taken</CardDescription>
-            <CardTitle className="text-4xl">{totalQuizzes}</CardTitle>
+            <CardTitle className="text-3xl sm:text-4xl">{totalQuizzes}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Average Score</CardDescription>
-            <CardTitle className="text-4xl">{averageScore}%</CardTitle>
+            <CardTitle className="text-3xl sm:text-4xl">{averageScore}%</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Latest Quiz</CardDescription>
-            <CardTitle className="text-xl">
+            <CardTitle className="text-lg sm:text-xl truncate">
               {results.length > 0 ? results[0].quizTitle : "No quizzes taken yet"}
             </CardTitle>
           </CardHeader>
@@ -207,16 +236,18 @@ const Dashboard = () => {
       </div>
 
       <Tabs defaultValue="performance" className="w-full">
-        <TabsList className="mb-6">
-          <TabsTrigger value="performance">My Performance</TabsTrigger>
-          <TabsTrigger value="history">My History</TabsTrigger>
-          <TabsTrigger value="live" className="flex items-center gap-1.5">
-            <Radio className="h-3.5 w-3.5 text-green-500" /> Arena
-          </TabsTrigger>
-          <TabsTrigger value="weekly">Weekly Board</TabsTrigger>
-          <TabsTrigger value="alltime">All Time Board</TabsTrigger>
-          <TabsTrigger value="quizboard">Quiz Board</TabsTrigger>
-        </TabsList>
+        <div className="mb-6 -mx-4 px-4 overflow-x-auto md:mx-0 md:px-0">
+          <TabsList className="w-max md:w-auto">
+            <TabsTrigger value="performance" className="shrink-0">My Performance</TabsTrigger>
+            <TabsTrigger value="history" className="shrink-0">My History</TabsTrigger>
+            <TabsTrigger value="live" className="flex items-center gap-1.5 shrink-0">
+              <Radio className="h-3.5 w-3.5 text-green-500" /> Arena
+            </TabsTrigger>
+            <TabsTrigger value="weekly" className="shrink-0">Weekly Board</TabsTrigger>
+            <TabsTrigger value="alltime" className="shrink-0">All Time Board</TabsTrigger>
+            <TabsTrigger value="quizboard" className="shrink-0">Quiz Board</TabsTrigger>
+          </TabsList>
+        </div>
 
         <TabsContent value="performance">
           <Card>
@@ -247,7 +278,7 @@ const Dashboard = () => {
 
         <TabsContent value="history">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
                 <CardTitle>Quiz History</CardTitle>
                 <CardDescription>Your recent attempts</CardDescription>
@@ -314,42 +345,111 @@ const Dashboard = () => {
               <CardTitle className="flex items-center gap-2">
                 <Radio className="h-5 w-5 text-green-500" /> Arena Scores
               </CardTitle>
-              <CardDescription>Your live quiz results — scored by answer speed</CardDescription>
+              <CardDescription>Leaderboard for a live event — ranked by answer speed</CardDescription>
             </CardHeader>
             <CardContent>
-              {liveScores.length === 0 ? (
+              {liveEvents.length === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">
-                  No live quiz attempts yet. Join a live event to compete!
+                  No completed live events yet. Join a live event to compete!
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b text-sm text-muted-foreground">
-                        <th className="text-left py-3 px-2">Quiz</th>
-                        <th className="text-center py-3 px-2">Points</th>
-                        <th className="text-center py-3 px-2">Correct</th>
-                        <th className="text-center py-3 px-2">Date</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {liveScores.map((s) => (
-                        <tr key={s.id} className="border-b">
-                          <td className="py-3 px-2 font-medium">{s.quiz_title}</td>
-                          <td className="py-3 px-2 text-center font-semibold tabular-nums">
-                            {s.total_points.toFixed(2)}
-                          </td>
-                          <td className="py-3 px-2 text-center text-muted-foreground">
-                            {s.correct_answers}/{s.total_questions}
-                          </td>
-                          <td className="py-3 px-2 text-center text-sm">
-                            {format(parseISO(s.finished_at), "MMM d, yyyy")}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <>
+                  <div className="mb-4">
+                    <Select value={selectedEvent} onValueChange={setSelectedEvent}>
+                      <SelectTrigger className="w-full sm:w-80">
+                        <SelectValue placeholder="Select a live event" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {liveEvents.map((e) => (
+                          <SelectItem key={e.id} value={e.id}>
+                            {e.quiz_title} — {format(parseISO(e.scheduled_at), "MMM d, yyyy")}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {eventBoardLoading ? (
+                    <div className="flex justify-center py-12">
+                      <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full">
+                        <thead>
+                          <tr className="border-b text-sm text-muted-foreground">
+                            <th className="text-left py-3 px-2 w-12">Rank</th>
+                            <th className="text-left py-3 px-2">Player</th>
+                            <th className="text-center py-3 px-2">Points</th>
+                            <th className="text-center py-3 px-2">Correct</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {eventBoard.map((s, index) => (
+                            <tr
+                              key={s.id}
+                              className={`border-b ${s.user_id === user?.id ? "bg-primary/5 font-medium" : ""}`}
+                            >
+                              <td className="py-3 px-2">
+                                <div className="flex items-center justify-center">
+                                  <RankBadge rank={index + 1} />
+                                </div>
+                              </td>
+                              <td className="py-3 px-2">{s.user_name}</td>
+                              <td className="py-3 px-2 text-center font-semibold tabular-nums">
+                                {Number(s.total_points).toFixed(2)}
+                              </td>
+                              <td className="py-3 px-2 text-center text-muted-foreground">
+                                {s.correct_answers}/{s.total_questions}
+                              </td>
+                            </tr>
+                          ))}
+                          {eventBoard.length === 0 && (
+                            <tr>
+                              <td colSpan={4} className="text-center py-12 text-muted-foreground">
+                                No scores recorded for this event.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {liveScores.length > 0 && (
+                    <div className="mt-8 border-t pt-6">
+                      <h3 className="font-semibold mb-3">My Arena History</h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full">
+                          <thead>
+                            <tr className="border-b text-sm text-muted-foreground">
+                              <th className="text-left py-3 px-2">Quiz</th>
+                              <th className="text-center py-3 px-2">Points</th>
+                              <th className="text-center py-3 px-2">Correct</th>
+                              <th className="text-center py-3 px-2">Date</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {liveScores.map((s) => (
+                              <tr key={s.id} className="border-b">
+                                <td className="py-3 px-2 font-medium">{s.quiz_title}</td>
+                                <td className="py-3 px-2 text-center font-semibold tabular-nums">
+                                  {Number(s.total_points).toFixed(2)}
+                                </td>
+                                <td className="py-3 px-2 text-center text-muted-foreground">
+                                  {s.correct_answers}/{s.total_questions}
+                                </td>
+                                <td className="py-3 px-2 text-center text-sm">
+                                  {format(parseISO(s.finished_at), "MMM d, yyyy")}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </CardContent>
           </Card>
@@ -397,7 +497,7 @@ const Dashboard = () => {
             <CardContent>
               <div className="mb-4">
                 <Select value={selectedQuiz} onValueChange={setSelectedQuiz}>
-                  <SelectTrigger className="w-64">
+                  <SelectTrigger className="w-full sm:w-64">
                     <SelectValue placeholder="Select a quiz" />
                   </SelectTrigger>
                   <SelectContent>

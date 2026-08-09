@@ -203,6 +203,17 @@ export const getLiveEventLeaderboard = async (eventId: string): Promise<LiveQuiz
   return data ?? [];
 };
 
+// Events that have finalized scores — used to populate the Arena leaderboard picker
+export const fetchCompletedLiveEvents = async (): Promise<LiveQuizEvent[]> => {
+  const { data, error } = await supabase
+    .from("live_quiz_events")
+    .select("*")
+    .eq("status", "completed")
+    .order("scheduled_at", { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+};
+
 export const getUserLiveScores = async (userId: string): Promise<LiveQuizScore[]> => {
   const { data, error } = await supabase
     .from("live_quiz_scores")
