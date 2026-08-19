@@ -7,6 +7,9 @@ import { Quiz, LiveQuizEvent } from "@/types/quiz";
 import { Loader2, ArrowRight, BookOpen, Trophy, Zap, Radio, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+// Shared cover image used for every quiz card until per-quiz images are wired up
+const DEFAULT_QUIZ_IMAGE = "/cricketbg.jpg";
+
 const Quizzes = () => {
   const { isSignedIn } = useUser();
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
@@ -184,37 +187,34 @@ const GRADIENT_COMBOS = [
 const QuizCard = ({ quiz, idx }: { quiz: Quiz; idx: number }) => {
   const gradient = GRADIENT_COMBOS[idx % GRADIENT_COMBOS.length];
 
+  const coverImage = quiz.image || DEFAULT_QUIZ_IMAGE;
+
   return (
     <Link to={`/quiz/${quiz.id}`} className="group block">
       <div className="relative rounded-2xl overflow-hidden border border-border bg-page-card transition-all duration-300 hover:border-indigo-500/30 hover:shadow-2xl hover:shadow-indigo-500/10 hover:-translate-y-1 h-full flex flex-col">
 
-        {quiz.image ? (
-          <div className="relative aspect-[16/9] overflow-hidden">
-            <img
-              src={quiz.image}
-              alt={quiz.title}
-              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-page-card via-page-card/40 to-transparent" />
-            <div className="absolute top-3 left-3">
-              <span className={cn(
-                "inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold text-white bg-gradient-to-r shadow-lg",
-                gradient
-              )}>
-                {quiz.category}
-              </span>
-            </div>
+        <div className="relative aspect-[16/9] overflow-hidden">
+          <img
+            src={coverImage}
+            alt={quiz.title}
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (img.src !== window.location.origin + DEFAULT_QUIZ_IMAGE) {
+                img.src = DEFAULT_QUIZ_IMAGE;
+              }
+            }}
+            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-page-card via-page-card/40 to-transparent" />
+          <div className="absolute top-3 left-3">
+            <span className={cn(
+              "inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold text-white bg-gradient-to-r shadow-lg",
+              gradient
+            )}>
+              {quiz.category}
+            </span>
           </div>
-        ) : (
-          <div className={cn("relative h-32 bg-gradient-to-br flex items-center justify-center", gradient)}>
-            <BookOpen className="h-10 w-10 text-white/30" />
-            <div className="absolute top-3 left-3">
-              <span className="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold text-white bg-white/20 backdrop-blur-sm">
-                {quiz.category}
-              </span>
-            </div>
-          </div>
-        )}
+        </div>
 
         <div className="flex flex-col flex-1 p-5">
           <h3 className="text-lg font-bold text-foreground mb-1.5 group-hover:text-indigo-500 dark:group-hover:text-indigo-300 transition-colors">
